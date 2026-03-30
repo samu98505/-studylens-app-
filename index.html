@@ -1,0 +1,198 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StudyLens Pro - Preparo para Prova</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a6a70">
+<script>
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+<style>
+:root { --bg: #f7f6f2; --surface: #fbfbf8; --text: #232019; --primary: #0a6a70; --border: rgba(35,32,25,.12); }
+[data-theme="dark"] { --bg: #171614; --surface: #1e1c19; --text: #efede8; --primary: #67b8bf; --border: rgba(239,237,232,.12); }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: var(--bg); color: var(--text); }
+.container { max-width: 600px; margin: 0 auto; padding: 1rem; }
+.card { background: var(--surface); border-radius: 1rem; padding: 1.5rem; margin-bottom: 1rem; border: 1px solid var(--border); }
+.btn { background: var(--primary); color: white; border: none; padding: .8rem 1.5rem; border-radius: .75rem; font-size: 1rem; cursor: pointer; width: 100%; margin: .5rem 0; }
+.btn-secondary { background: transparent; border: 2px solid var(--primary); color: var(--primary); }
+.progress { background: var(--surface); height: 8px; border-radius: 4px; margin: 1rem 0; overflow: hidden; }
+.progress-fill { height: 100%; background: var(--primary); transition: width .3s; }
+.hidden { display: none; }
+#question { font-size: 1.2rem; font-weight: 600; margin: 1rem 0; }
+.choice { background: var(--surface); border: 2px solid var(--border); padding: 1rem; margin: .5rem 0; border-radius: 1rem; cursor: pointer; text-align: left; }
+.choice.correct { border-color: #2d6d2c; background: #e8f5e7; }
+.choice.wrong { border-color: #9b2858; background: #f9ebee; }
+.explanation { background: #f0f8f0; padding: 1rem; border-radius: 1rem; margin-top: 1rem; }
+.step { background: white; padding: .75rem; margin: .5rem 0; border-radius: .75rem; border-left: 4px solid var(--primary); }
+.stats { display: grid; grid-template-columns: repeat(3,1fr); gap: 1rem; margin: 1rem 0; }
+.stat { text-align: center; }
+.stat-value { font-size: 2rem; font-weight: bold; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="card">
+    <h1>📚 StudyLens Pro</h1>
+    <p>Provas adaptativas + revisão automática para 1º ano EM</p>
+    <button class="btn" onclick="generateExam()">Gerar Prova</button>
+    <button class="btn btn-secondary" onclick="showReview()">Ver Revisão</button>
+    <button class="btn btn-secondary" onclick="showWeekly()">Plano Semanal</button>
+  </div>
+
+  <div id="quiz" class="hidden">
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-value" id="score">0</div>
+        <div>Acerto/Erro</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" id="progress">0%</div>
+        <div>Progresso</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" id="total">0</div>
+        <div>Total</div>
+      </div>
+    </div>
+    <div class="progress"><div class="progress-fill" id="progressBar"></div></div>
+    <div id="question"></div>
+    <div id="choices"></div>
+    <div id="feedback" class="hidden">
+      <div class="explanation">
+        <h3 id="feedbackTitle"></h3>
+        <div id="steps"></div>
+        <button class="btn" onclick="nextQuestion()">Próxima</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="review" class="hidden">
+    <h2>📝 Questões Erradas (0)</h2>
+    <div id="wrongList"></div>
+    <button class="btn" onclick="generateReviewExam()">Prova de Reforço</button>
+  </div>
+
+  <div id="weekly" class="hidden">
+    <h2>📅 Plano Semanal</h2>
+    <div id="weekPlan"></div>
+  </div>
+</div>
+
+<script>
+let exam = [], currentIndex = 0, score = {correct: 0, wrong: 0}, wrongBank = JSON.parse(localStorage.getItem('wrongBank') || '[]');
+const specs = {
+  materia: 'Matemática', tema: 'Equações 1º grau', qtd: 10, nivel: '1º ano EM', estilo: 'ENEM', foco: 'Cálculos'
+};
+
+function saveData() {
+  localStorage.setItem('wrongBank', JSON.stringify(wrongBank));
+}
+
+function generateExam(review = false) {
+  exam = [];
+  const seed = Date.now();
+  const skills = ['equações', 'porcentagem', 'razão', 'funções', 'geometria'];
+  for(let i=0; i<specs.qtd; i++) {
+    const skill = skills[Math.floor((seed + i) % skills.length)];
+    exam.push(makeQuestion(skill, i, seed));
+  }
+  currentIndex = 0;
+  score = {correct: 0, wrong: 0};
+  document.getElementById('quiz').classList.remove('hidden');
+  document.querySelectorAll('.hidden').forEach(el => el.classList.add('hidden'));
+  showQuestion();
+}
+
+function makeQuestion(skill, id, seed) {
+  const rnd = (seed + id) % 1000 / 1000;
+  if(skill === 'equações') {
+    const a = Math.floor(rnd*8)+2, x = Math.floor(rnd*10)+1, b = Math.floor(rnd*8)+2;
+    const c = a*x + b;
+    return {
+      statement: `Resolva: ${a}x + ${b} = ${c}`,
+      choices: [String(x), String(x+1), String(x-1), String(x+a)],
+      answer: String(x),
+      skill, steps: [`Subtraia ${b}: ${a}x = ${c-b}`, `Divida por ${a}: x = ${(c-b)/a}`, `x = ${x}`]
+    };
+  }
+  // Similar for other skills...
+  return {
+    statement: 'Questão genérica',
+    choices: ['Correta', 'Errada 1', 'Errada 2', 'Errada 3'],
+    answer: 'Correta',
+    skill, steps: ['Passo 1', 'Passo 2']
+  };
+}
+
+function showQuestion() {
+  const q = exam[currentIndex];
+  document.getElementById('question').innerHTML = `<strong>Q${currentIndex+1}</strong> ${q.statement}`;
+  const choices = document.getElementById('choices');
+  choices.innerHTML = '';
+  q.choices.forEach(choice => {
+    const btn = document.createElement('button');
+    btn.className = 'choice';
+    btn.textContent = choice;
+    btn.onclick = () => selectAnswer(choice, btn, q);
+    choices.appendChild(btn);
+  });
+  updateProgress();
+}
+
+function selectAnswer(choice, btn, q) {
+  const correct = choice === q.answer;
+  btn.classList.add(correct ? 'correct' : 'wrong');
+  Array.from(btn.parentNode.children).forEach(b => b.onclick = null);
+  if(!correct) {
+    Array.from(btn.parentNode.children).find(b => b.textContent === q.answer).classList.add('correct');
+    wrongBank.push({...q, chosen: choice});
+    saveData();
+  }
+  score[correct ? 'correct' : 'wrong']++;
+  setTimeout(() => showFeedback(correct, q), 1000);
+}
+
+function showFeedback(correct, q) {
+  document.getElementById('feedbackTitle').textContent = correct ? '✅ Acertou!' : '❌ Errou - salva para revisão';
+  document.getElementById('steps').innerHTML = q.steps.map((s,i) => `<div class="step">Passo ${i+1}: ${s}</div>`).join('');
+  document.getElementById('feedback').classList.remove('hidden');
+}
+
+function nextQuestion() {
+  currentIndex++;
+  if(currentIndex < exam.length) showQuestion();
+  else updateProgress();
+}
+
+function updateProgress() {
+  document.getElementById('score').textContent = `${score.correct}/${score.wrong}`;
+  document.getElementById('total').textContent = exam.length;
+  document.getElementById('progress').textContent = `${Math.round((currentIndex/exam.length)*100)}%`;
+  document.getElementById('progressBar').style.width = `${(currentIndex/exam.length)*100}%`;
+}
+
+function showReview() {
+  document.querySelectorAll('.hidden').forEach(el => el.classList.add('hidden'));
+  document.getElementById('review').classList.remove('hidden');
+  document.getElementById('wrongList').innerHTML = wrongBank.map((w,i) => 
+    `<div class="card"><strong>${w.skill}</strong><br>${w.statement}<br><small>Sua: ${w.chosen} | Correta: ${w.answer}</small></div>`
+  ).join('') || '<p>Nenhuma errada ainda.</p>';
+}
+
+function showWeekly() {
+  document.querySelectorAll('.hidden').forEach(el => el.classList.add('hidden'));
+  document.getElementById('weekly').classList.remove('hidden');
+  document.getElementById('weekPlan').innerHTML = '<div class="card">Plano semanal baseado nos erros.<br>1. Revisar ' + (wrongBank[0]?.skill || 'conteúdo') + '<br>2. Prova de reforço<br>3. ENEM simulado</div>';
+}
+
+function generateReviewExam() {
+  specs.qtd = wrongBank.length || 5;
+  generateExam(true);
+}
+</script>
+</body>
+</html>
